@@ -3,6 +3,7 @@ package dkim
 import (
 	"bufio"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -45,6 +46,28 @@ func TestReadHeader_incomplete(t *testing.T) {
 	_, err := readHeader(bufio.NewReader(r))
 	if err == nil {
 		t.Error("Expected an error while reading incomplete header")
+	}
+}
+
+func TestReadHeader_manyContinuationLines(t *testing.T) {
+	const n = 20000
+	s := "From: a@example.org" + strings.Repeat("\r\n a", n) + "\r\nSubject: x\r\n\r\nbody"
+	want := header{"From: a@example.org" + strings.Repeat("\r\n a", n) + "\r\n", "Subject: x\r\n"}
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	h, err := readHeader(bufio.NewReader(strings.NewReader(s)))
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatalf("Expected no error while reading header, got: %v", err)
+	}
+	if !reflect.DeepEqual(h, want) {
+		t.Fatalf("Expected %d fields, got %d", len(want), len(h))
+	}
+	// Linear: a few times the 80 KB header. Copying the field per continuation
+	// line allocates about 800 MB here.
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 16<<20 {
+		t.Errorf("Reading an 80 KB header allocated %d MB", allocated>>20)
 	}
 }
 

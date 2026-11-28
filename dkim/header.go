@@ -19,21 +19,36 @@ func readHeader(r *bufio.Reader) (header, error) {
 	tr := textproto.NewReader(r)
 
 	var h header
+	// Build the current field in one buffer and append it once: appending
+	// each continuation line to the stored field would copy the whole field
+	// per line, quadratic in the number of folded lines.
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() > 0 {
+			h = append(h, cur.String())
+			cur.Reset()
+		}
+	}
 	for {
 		l, err := tr.ReadLine()
 		if err != nil {
+			flush()
 			return h, fmt.Errorf("failed to read header: %v", err)
 		}
 
 		if len(l) == 0 {
 			break
-		} else if len(h) > 0 && (l[0] == ' ' || l[0] == '\t') {
+		} else if cur.Len() > 0 && (l[0] == ' ' || l[0] == '\t') {
 			// This is a continuation line
-			h[len(h)-1] += l + crlf
+			cur.WriteString(l)
+			cur.WriteString(crlf)
 		} else {
-			h = append(h, l+crlf)
+			flush()
+			cur.WriteString(l)
+			cur.WriteString(crlf)
 		}
 	}
+	flush()
 
 	return h, nil
 }
